@@ -1,13 +1,15 @@
-# Optional improvements
+# Would a setup helper be worth it?
 
-## Environment configuration CLI
+[Back to the roadmap](docs/roadmap.md)
 
-Add a CLI to inspect and manage configuration across the Tailscale, Arcane, and Cloudflared environment files.
+I'm a little torn on this one. There are three environment files just to start the infrastructure. A small CLI could save some trips between directories, but it would also be one more thing to keep in sync with Compose.
 
-- Show whether each setting is provided, empty, missing, or still a placeholder without displaying secret values. Distinguish required settings from optional settings and defaults, including the Tailscale auth key after registration.
-- Flag missing environment files and check that the configured projects directory exists.
-- Allow selecting a setting and updating it interactively, hiding secrets during entry and keeping environment files owner-readable only.
-- Preserve existing values by default, especially Arcane's encryption key, and allow services to be skipped.
-- Optionally generate an Arcane encryption key for a fresh installation and derive the projects path, UID, and GID.
+If I build it, I'd start with a read-only check.
 
-Keep configuration separate from service startup. A provided value does not prove that a credential is valid or a service is reachable; connectivity and readiness checks should report those separately.
+- Show which settings are missing, empty, still placeholders or present. Never print the values.
+- Recognize that the gateway can have an empty `TS_AUTHKEY` after registration.
+- Check that the projects directory exists and the right user can access it.
+
+If that's useful, I'd consider letting it edit one setting at a time, hide secret input and preserve the rest. It should let me skip services, keep files owner-readable only and leave an existing Arcane encryption key alone. Generating a key would be for a fresh installation.
+
+I'd keep startup separate. A tool can tell me I filled in a password. I still need to try a login to know whether I got it right.
