@@ -4,7 +4,7 @@ A small self-hosted CI/CD playground using Docker, Arcane, and Tailscale.
 
 This learning project runs application images without building them or checking out application source on the VPS. The management dashboard stays private. It is not a production reference architecture.
 
-**Status:** Arcane, Tailscale, Cloudflared, and the demo application run on the VPS. A push to `main` has published and deployed an image through the private Arcane webhook. Arcane and Tailscale recovered after a reboot, and the public `/health` and `/version` endpoints work through Cloudflare Tunnel. Rollback and live failure tests remain.
+**Status:** Arcane, Tailscale, Cloudflared, and the demo application run on the VPS. A push to `main` has published and deployed an image through the private Arcane webhook. Arcane and Tailscale recovered after a reboot, and the public `/api/health` and `/api/version` endpoints work through Cloudflare Tunnel. Rollback and live failure tests remain.
 
 ## Why am I doing this?
 
@@ -18,9 +18,13 @@ Along the way, I'm learning about OIDC, access policies, and infrastructure secu
 
 ## Deployment strategy
 
-GitHub Actions runs lint and race tests, builds one Go image, and publishes it to GHCR with full commit SHA and `main` tags. The runner temporarily joins Tailscale as `tag:runner` using OIDC, then calls Arcane's project redeploy webhook over HTTPS. Arcane pulls `:main`. Cloudflared exposes only the app, never Arcane or its webhook.
+GitHub Actions runs lint and race tests, builds one release image and publishes it to GHCR with full commit SHA and `main` tags. The runner temporarily joins Tailscale as `tag:runner` using OIDC, then calls Arcane's project redeploy webhook over HTTPS. Arcane pulls the image, runs a one-shot migration container on the VPS and starts the API from the same image when migration succeeds. Cloudflared exposes only the API and frontend.
 
-Publication and webhook notification share a job-level concurrency lock, and the job checks that its SHA is the current `main` head before updating `:main`. The workflow treats HTTP 202 as a successful notification; it does not wait for deployment completion. The lock ends when Arcane accepts the request, so a later run can move `:main` before an earlier deployment pulls it. GitHub may replace pending runs, and only this application's publish job participates in the lock. Check Arcane's event log and `/version` for the actual outcome.
+Publication and webhook notification share a job-level concurrency lock. The job checks that its SHA is the current `main` head before updating `:main`. It succeeds when Arcane accepts the webhook with HTTP 202. The lock ends when the job finishes, so a later run can update `:main` while Arcane is still processing the previous request. GitHub may replace pending runs, and only this application's publish job participates in the lock. Check Arcane for the migration and deployment outcome.
+
+## Monitoring
+
+Arcane is the current monitoring baseline for deployment status, container state, and event visibility. A separate uptime monitor is deferred for now: it would add another service to operate and, if hosted on the same VPS, would not survive a host-level outage. Revisit Uptime Kuma when there is a concrete need for external HTTP probing, database checks, or backup-success heartbeats.
 
 ## Architecture
 
@@ -43,9 +47,11 @@ flowchart LR
 
     HTTPS --> Arcane
     Other -->|TCP 80| Arcane
-    Other --> Kuma["Uptime Kuma (planned)"]
     Other --> Services["Other services (planned)"]
     Visitor --> Cloudflare --> App
+    Arcane --> Migrator["Migration container on VPS"]
+    Migrator -->|Schema changes| DB["Supabase PostgreSQL"]
+    App -->|Catalog data| DB
 
     linkStyle 2 stroke:#22c55e,stroke-width:2px
 ```
@@ -56,11 +62,11 @@ Arcane and Tailscale share a network namespace across separate Compose projects.
 
 ## Application and image
 
-The Go backend lives in [cicd-demo](https://github.com/nabilfikrisp/cicd-demo). It uses Gin and provides a simple in-memory service catalog; data resets on restart. It listens on port `3003` by default and exposes `/health` and `/version`. The repository includes linting, race tests, and a multi-stage Dockerfile.
+The Go backend lives in [cicd-demo](https://github.com/nabilfikrisp/cicd-demo). The deployed in-memory release listens on port `3003` by default and exposes `/api/health` and `/api/version`. The PostgreSQL-backed release adds `/api/ready`. The repository includes linting, race tests, and a multi-stage Dockerfile.
 
-GitHub Actions runs lint and tests on pull requests and pushes to `main`; both checks are required by the application's `main` ruleset. Pull request checks have read-only repository permissions. After both checks pass on a push to `main`, a separate publish job builds and pushes the image; only that job has `packages: write`.
+Pull requests to `main` run lint checks with read-only permissions. Pushes to `main` run lint and the backend race tests. The publish job has `packages: write`. The database credentials stay on the VPS.
 
-The public image, `ghcr.io/nabilfikrisp/cicd-demo`, is published under the full commit SHA and `:main`; `/version` identifies the running commit. If the package becomes private, the publish job can use `GITHUB_TOKEN` with `packages: write` while repository Actions retains write access to the package. Arcane will need registry credentials from an account with package access and a `read:packages` token. Private pulls through Arcane have not been tested.
+The public image, `ghcr.io/nabilfikrisp/cicd-demo`, is published under the full commit SHA and `:main`. `/api/version` identifies the running commit. If the package becomes private, the publish job can use `GITHUB_TOKEN` with `packages: write` while repository Actions retains write access to the package. Arcane will need registry credentials from an account with package access and a `read:packages` token. Private pulls through Arcane have not been tested.
 
 ### Runner and webhook credentials
 
@@ -90,6 +96,7 @@ cicd-infra/
 │   │   └── config/serve.json
 │   ├── setup.sh
 │   └── teardown.sh
+├── project-templates/cicd-demo/  # Compose and example environment for Arcane
 ├── projects/                 # Runtime files, ignored by Git
 ├── .gitignore
 └── README.md
@@ -276,28 +283,30 @@ Check `git diff --cached` and ensure real `.env` files are not already tracked. 
 
 For a fresh VPS, clone this infrastructure repository, prepare the three environment files above, and run `bash infra/setup.sh`. Use a fresh Tailscale auth key and, for a fresh Arcane database, a new encryption key. Never enable the local Compose override on the VPS.
 
-The demo app was deployed manually over SSH from a Compose file under the ignored `projects/` directory, without cloning its source repository on the VPS. Its port is bound to `127.0.0.1:3003`. Verify `/health` and `/version` locally and through the Cloudflare hostname; the public GHCR package requires no registry credentials.
+The demo app was deployed manually over SSH from a Compose file under the ignored `projects/` directory, without cloning its source repository on the VPS. Its port is bound to `127.0.0.1:3003`. Verify `/api/health` and `/api/version` locally and through the Cloudflare hostname. The public GHCR package requires no registry credentials.
 
-### Project configuration and persistence (planned)
+### Configure the app with Supabase
 
-Version-control the application and PostgreSQL Compose definitions, Nginx configuration, and `.env.example` files as templates. Keep the live project files that Arcane manages under the ignored `projects/` directory:
+Complete these steps before merging the first PostgreSQL release into `main`.
 
-```text
-project-templates/           # Planned, tracked configuration templates
-├── cicd-demo/               # Application and Nginx
-└── postgres/                # Database
-projects/                    # Ignored live project files on the VPS
-├── cicd-demo/
-└── postgres/
+1. Follow the [cicd-demo database setup](https://github.com/nabilfikrisp/cicd-demo#supabase-setup) to run the bootstrap SQL once and set distinct passwords for `catalog_migrator` and `catalog_app`.
+2. Save the current Compose file, environment and full commit SHA from `/api/version` for rollback. Export any in-memory catalog records you need before replacing the container. The new catalog starts empty.
+3. In the existing Arcane project, upload the Supabase CA certificate as `postgres-ca.crt` beside the Compose file. Both containers run as UID 65532 and must be able to read the certificate. The [Compose template](project-templates/cicd-demo/compose.yml) mounts it read-only at `/run/postgres/ca.crt`.
+4. Create the two files below in the live project directory. Use mode `0600` and make them readable by Arcane. Use the Supabase Session pooler host on port 5432 and URL-encode each password. Keep Arcane's automatic injection of project environment variables disabled so each container receives only its own database login.
+   - [`.env.example`](project-templates/cicd-demo/.env.example) → `.env` with `DATABASE_URL` for `catalog_app.PROJECT_REF` and `APP_IMAGE_TAG=main`.
+   - [`.env.migrate.example`](project-templates/cicd-demo/.env.migrate.example) → `.env.migrate` with `MIGRATION_DATABASE_URL` for `catalog_migrator.PROJECT_REF`. Only the `migrate` service loads this file.
+5. Save the Compose template in the same project so its webhook still works. Validate with `docker compose config --quiet` from the live project directory. Wait for CI to publish the first image containing both `/migrate` and `/server` before redeploying.
+
+Each redeploy runs `/migrate up`. Compose waits for exit code 0 before starting the new API. A successful migration container stays exited. If it fails, inspect `docker compose logs migrate`, correct the problem and redeploy. A failed migration can leave the app unavailable during container replacement. Goose tracks applied migrations, so a retry picks up pending changes. The webhook only triggers deployment, and GitHub Actions can finish successfully even when the migration fails.
+
+After the webhook runs, check the Arcane activity log, then query the VPS and the public hostname. Expect `/api/ready` to return HTTP 200 and `/api/version` to identify the published commit.
+
+```bash
+curl -fsS http://127.0.0.1:3003/api/ready
+curl -fsS http://127.0.0.1:3003/api/version
 ```
 
-These template directories have not been created yet. Initially, copy reviewed template changes to the live project directories over SSH; tracked templates do not update live files automatically. This is separate from application image deployment, which uses the Arcane webhook over Tailscale without runner SSH access. Automating configuration delivery is future work.
-
-Keep real `.env` files and credentials out of Git. PostgreSQL data belongs in a persistent Docker volume with tested backups and restore procedures, not in the template or live project directory. Run PostgreSQL as a separate Compose project on a shared private Docker network, without a public host port. Database migrations and upgrades need their own deliberate workflow.
-
-An Arcane project redeploy webhook has been tested manually and through GitHub Actions. Its tokenized URL is a secret. A `202 Accepted` response only confirms the request was accepted; check Arcane's event log and the app's `/version` to confirm the deployment. Rollback and live failure cases remain to be tested.
-
-After the single-instance deployment works, the plan is to add persistent shared storage, such as PostgreSQL, before running multiple backend instances behind a simple load balancer. Each instance currently has its own in-memory catalog, so multiple instances would return inconsistent data and lose it on restart. With shared storage and multiple instances in place, test health-gated rolling or blue-green deployments under continuous requests; multiple instances alone do not guarantee zero downtime.
+Container replacement causes a brief outage. To roll back to a compatible PostgreSQL release, set `APP_IMAGE_TAG` to its full SHA and redeploy in Arcane. For the first rollback to the in-memory release, restore its saved Compose file and environment, pin the previous image SHA and use `/api/health`. Database migrations stay applied. Restore the new Compose configuration with `APP_IMAGE_TAG=main` to resume following CI releases.
 
 ## What's next
 
@@ -316,7 +325,6 @@ After the single-instance deployment works, the plan is to add persistent shared
 - [x] Expose only the Go backend through Cloudflare Tunnel
 - [x] Test automated deployment
 - [ ] Test rollback and live publication and notification failure cases
-- [ ] Set up Uptime Kuma for monitoring
 
 Done when a push to `main` can deploy the application without SSH or an application repository checkout on the VPS.
 
