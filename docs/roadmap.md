@@ -16,11 +16,12 @@ Getting a push to reach the VPS was the first goal. It works. I'm a bit less con
 
 ## Recovery experiments
 
-- [ ] Pin a previous compatible image on the VPS, verify the commit and data, then return to `main`. I've tested the older API against the newer schema locally.
+- [x] [Roll back the app](deployment.md#roll-back-the-app) on the VPS from v0.3.0 to v0.2.0 and recover v0.3.0 with the featured data intact.
+- [x] [Rehearse a failed deployment locally](deployment.md#rehearse-a-failed-deployment-locally). Check migration failure, startup failure and a running API that can't use PostgreSQL.
 - [ ] Test a failed image push and a failed webhook separately. Record which release stays available in each case.
 - [ ] Try two releases close together and compare the requested SHA with the one that actually starts.
 - [ ] Add readiness checks for infrastructure services and test restoring backups.
-- [ ] Try blue-green deployment with one active backend. Start the candidate, check readiness and switch traffic only after it passes. I'd like to test switching back while the old instance is still available.
+- [ ] Try blue-green deployment with one active backend. Keep the old API serving during migrations and startup. Check the candidate's `/api/ready` response and SHA before switching traffic. Repeat the failure cases above and check which release answers through the proxy.
 
 I'd keep database rollback manual. An older app can often use a newer schema, but a column dropped by a down migration takes its data with it. I want to test that assumption on each schema change.
 

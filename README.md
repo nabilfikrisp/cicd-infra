@@ -33,19 +33,20 @@ One thing I learned from a real deployment here was that GitHub can be green and
 
 ## VPS deployment
 
-| What are you trying to do?                                      | Start here                                                              |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Understand how the public app and private dashboard share a VPS | [Architecture](docs/architecture.md)                                    |
-| Set up the gateway, Arcane and Cloudflare on a fresh VPS        | [First boot](docs/setup.md)                                             |
-| Give the runner access to the webhook                           | [GitHub Actions and Tailscale](docs/security.md#connect-github-actions) |
-| Connect Supabase and deploy the app                             | [Deployment](docs/deployment.md)                                        |
-| Find out which image is running                                 | [Verify a release](docs/deployment.md#verify-a-release)                 |
-| Bring back a previous release                                   | [Manual rollback](docs/deployment.md#roll-back-the-app)                 |
-| Investigate a failed deployment                                 | [Troubleshooting](docs/troubleshooting.md)                              |
-| See what I still need to test                                   | [Roadmap](docs/roadmap.md)                                              |
+| What are you trying to do?                                      | Start here                                                                           |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Understand how the public app and private dashboard share a VPS | [Architecture](docs/architecture.md)                                                 |
+| Set up the gateway, Arcane and Cloudflare on a fresh VPS        | [First boot](docs/setup.md)                                                          |
+| Give the runner access to the webhook                           | [GitHub Actions and Tailscale](docs/security.md#connect-github-actions)              |
+| Connect Supabase and deploy the app                             | [Deployment](docs/deployment.md)                                                     |
+| Find out which image is running                                 | [Verify a release](docs/deployment.md#verify-a-release)                              |
+| Bring back a previous release                                   | [Manual rollback](docs/deployment.md#roll-back-the-app)                              |
+| Reproduce three deployment failures locally                     | [Run the recovery exercise](docs/deployment.md#rehearse-a-failed-deployment-locally) |
+| Investigate a failed deployment                                 | [Troubleshooting](docs/troubleshooting.md)                                           |
+| See what I still need to test                                   | [Roadmap](docs/roadmap.md)                                                           |
 
 ## Where things stand
 
-I've deployed the PostgreSQL-backed app through the private webhook. The [public endpoint](https://cicd-demo.nabilfikrisp.my.id/api/version) reports the running build. The VPS runs a single app instance, so replacement can interrupt traffic. I'm still working through rollback and failure recovery.
+I've deployed the PostgreSQL-backed app through the private webhook and tried a manual rollback on the VPS. The [public endpoint](https://cicd-demo.nabilfikrisp.my.id/api/version) reports the running build. I can recover an older version, but the single app instance can disappear before its replacement is ready. That's the part I'd like to improve next.
 
 The files in [infra/](infra/) start the supporting services. [project-templates/](project-templates/cicd-demo/) holds examples for the app. The live project goes in `projects/`, which Git ignores. Changes to this repo don't automatically update the VPS.
