@@ -29,11 +29,12 @@ I'd keep database rollback manual. An older app can often use a newer schema, bu
 
 - [ ] Recheck the Tailscale admin console for a machine update warning I saw earlier. Confirm the affected device and the current fix, then verify connectivity after updating.
 - [ ] Pin third-party Actions to full commit SHAs and test explicit infrastructure image versions.
-- [ ] Try `govulncheck` for Go dependencies, Trivy for the release image and Gitleaks for secrets.
+- [x] Scan the Git history of both repos with Gitleaks on pull requests and pushes to `main`.
+- [ ] Add `govulncheck` for Go dependencies and Trivy for the release image to the pipeline. I've run both locally.
 - [ ] Decide how to handle high and critical findings, document exceptions and rescan published images periodically.
 - [ ] Explore an SBOM and image signing if I can also verify them before deployment.
 
-The current pipeline doesn't run these scans. I'd like to scan the exact image that gets published, so there's no second build between the scan and the release.
+The pipeline only scans for secrets so far. For Trivy, I'd like to scan the exact image that gets published, so there's no second build between the scan and the release.
 
 ## Maybe later
 
