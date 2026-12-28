@@ -1,0 +1,32 @@
+# Overlay for the disposable project created by failed-deployment.sh.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: catalog
+      POSTGRES_DB: catalog
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./bootstrap.sql:/bootstrap.sql:ro
+      - ./local-init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  app:
+    # Probe the same loopback address from db without publishing a host port.
+    network_mode: service:db
+    environment:
+      TRUSTED_PROXY_CIDRS: ${TEST_PROXY_CIDRS}
+    healthcheck:
+      interval: 1s
+      start_period: 1s
+      timeout: 3s
+      retries: 3
+
+networks:
+  default:
+    internal: true
