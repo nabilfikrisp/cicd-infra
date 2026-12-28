@@ -43,10 +43,12 @@ One thing I learned from a real deployment here was that GitHub can be green and
 | Bring back a previous release                                   | [Manual rollback](docs/deployment.md#roll-back-the-app)                              |
 | Reproduce three deployment failures locally                     | [Run the recovery exercise](docs/deployment.md#rehearse-a-failed-deployment-locally) |
 | Investigate a failed deployment                                 | [Troubleshooting](docs/troubleshooting.md)                                           |
-| See what I still need to test                                   | [Roadmap](docs/roadmap.md)                                                           |
+| See what I finished and what I left open                         | [Roadmap](docs/roadmap.md)                                                           |
 
 ## Where things stand
 
-I've deployed the PostgreSQL-backed app through the private webhook and tried a manual rollback on the VPS. The [public endpoint](https://cicd-demo.nabilfikrisp.my.id/api/version) reports the running build. I can recover an older version, but the single app instance can disappear before its replacement is ready. That's the part I'd like to improve next.
+I've deployed the PostgreSQL-backed app through the private webhook and tried a manual rollback on the VPS. The [public endpoint](https://cicd-demo.nabilfikrisp.my.id/api/version) reports the running build. I can recover an older version, but the single app instance can disappear before its replacement is ready. I'm fine with that for a demo.
+
+I consider this project finished. The [roadmap](docs/roadmap.md) lists the limits I accepted and a few optional experiments.
 
 The files in [infra/](infra/) start the supporting services. [project-templates/](project-templates/cicd-demo/) holds examples for the app. The live project goes in `projects/`, which Git ignores. Changes to this repo don't automatically update the VPS.
